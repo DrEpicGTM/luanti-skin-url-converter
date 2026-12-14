@@ -3,66 +3,157 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Luanti Skin Base64 Converter</title>
+  <title>Luanti Skin Base64 Converter & Preview</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 680px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
-    textarea { width: 100%; height: 140px; font-family: monospace; margin-top: 0.5rem; }
-    .meta { margin: 0.75rem 0; font-size: 0.9rem; color: #444; }
-    button { padding: 0.5rem 1rem; cursor: pointer; margin-top: 0.5rem; }
+    body {
+      font-family: system-ui, sans-serif;
+      max-width: 780px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+      line-height: 1.5;
+      background: #14171c;
+      color: #eef1f5;
+    }
+    textarea {
+      width: 100%;
+      height: 120px;
+      font-family: monospace;
+      margin-top: 0.5rem;
+      background: #0d0f13;
+      color: #c8f7dc;
+      border: 1px solid #2c323d;
+      border-radius: 6px;
+      padding: 0.6rem;
+      box-sizing: border-box;
+    }
+    .meta {
+      margin: 0.75rem 0;
+      font-size: 0.9rem;
+      color: #aab3c2;
+    }
+    .warn { color: #ffbe55; }
+    .ok { color: #6ee7b7; }
+    button {
+      padding: 0.5rem 1rem;
+      cursor: pointer;
+      margin-top: 0.5rem;
+      margin-right: 0.5rem;
+      border-radius: 6px;
+      border: 1px solid #3a4252;
+      background: #222834;
+      color: #fff;
+    }
+    button:hover { background: #2d3546; }
+    .preview-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1rem;
+      margin: 1.25rem 0;
+    }
+    .card {
+      background: #1b2029;
+      border: 1px solid #2c323d;
+      border-radius: 8px;
+      padding: 1rem;
+    }
+    .card h3 { margin-top: 0; font-size: 1rem; }
+    #sheetCanvas {
+      width: 100%;
+      max-width: 320px;
+      height: auto;
+      image-rendering: pixelated;
+      background: repeating-conic-gradient(#2a2f3a 0% 25%, #20242d 0% 50%) 50% / 16px 16px;
+      border: 1px solid #394152;
+      display: block;
+    }
+    #threeBox {
+      width: 100%;
+      height: 260px;
+      background: #0f1218;
+      border: 1px solid #394152;
+      border-radius: 6px;
+      overflow: hidden;
+      cursor: grab;
+    }
+    #threeBox:active { cursor: grabbing; }
   </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <h1>Luanti Skin → Base64 Converter</h1>
-  <p>Select a PNG skin file to convert it into a Base64 string for the in-game <strong>Add Skin</strong> formspec.</p>
+  <p>Pick a PNG skin to convert it to Base64 and inspect how it looks before uploading in-game.</p>
 
   <input id="fileInput" type="file" accept="image/png" />
   <div id="status" class="meta">No file selected.</div>
 
+  <div id="previewSection" class="preview-grid" style="display: none;">
+    <div class="card">
+      <h3>2D Skin Sheet (64×32)</h3>
+      <canvas id="sheetCanvas" width="64" height="32"></canvas>
+    </div>
+    <div class="card">
+      <h3>3D Preview (Drag to rotate)</h3>
+      <div id="threeBox"></div>
+    </div>
+  </div>
+
   <textarea id="output" readonly placeholder="Base64 output will appear here..."></textarea>
   <button id="copyBtn" type="button">Copy Base64</button>
 
-  <script>
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
     const fileInput = document.getElementById("fileInput");
     const statusEl = document.getElementById("status");
     const outputEl = document.getElementById("output");
     const copyBtn = document.getElementById("copyBtn");
+    const previewSection = document.getElementById("previewSection");
+    const sheetCanvas = document.getElementById("sheetCanvas");
+    const sheetCtx = sheetCanvas.getContext("2d");
+    const threeBox = document.getElementById("threeBox");
 
-    fileInput.addEventListener("change", () => {
-      const file = fileInput.files[0];
-      if (!file) return;
+    // --- 3D Character Setup (64x32 classic UV coordinates) ---
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(40, threeBox.clientWidth / threeBox.clientHeight, 0.1, 100);
+    camera.position.set(0, 1.4, 3.6);
 
-      if (file.type !== "image/png") {
-        statusEl.textContent = "Please choose a .png file.";
-        outputEl.value = "";
-        return;
-      }
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(threeBox.clientWidth, threeBox.clientHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    threeBox.appendChild(renderer.domElement);
 
-      const reader = new FileReader();
-      reader.onload = () => {
-        const dataUrl = reader.result;
-        const base64 = dataUrl.split(",")[1] || "";
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 0.9, 0);
+    controls.enableDamping = true;
 
-        const img = new Image();
-        img.onload = () => {
-          const sizeWarning = (img.width === 64 && img.height === 32)
-            ? "64x32 (standard Luanti layout)"
-            : `${img.width}x${img.height} (warning: expected 64x32)`;
+    scene.add(new THREE.AmbientLight(0xffffff, 1.1));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+    dirLight.position.set(2, 4, 3);
+    scene.add(dirLight);
 
-          const kb = (base64.length / 1024).toFixed(2);
-          statusEl.textContent = `Dimensions: ${sizeWarning} | Base64 size: ${kb} KB (${base64.length} chars)`;
-          outputEl.value = base64;
-        };
-        img.src = dataUrl;
-      };
-      reader.readAsDataURL(file);
-    });
+    const characterGroup = new THREE.Group();
+    scene.add(characterGroup);
 
-    copyBtn.addEventListener("click", async () => {
-      if (!outputEl.value) return;
-      await navigator.clipboard.writeText(outputEl.value);
-      copyBtn.textContent = "Copied!";
-      setTimeout(() => (copyBtn.textContent = "Copy Base64"), 1500);
-    });
-  </script>
-</body>
-</html>
+    // Helper to map pixel box (u, v, w, h) on a 64x32 texture onto a Three.js BoxGeometry
+    // Three.js UV v=0 is bottom of texture, v=1 is top of texture.
+    function setBoxUVs(geometry, u, v, w, h, d, texW = 64, texH = 32) {
+      const uvAttr = geometry.attributes.uv;
+      const toUV = (px, py) => [px / texW, 1 - py / texH];
+
+      // BoxGeometry face order in Three.js: +X (right), -X (left), +Y (top), -Y (bottom), +Z (front), -Z (back)
+      const faces = [
+        // +X (left side of character from front view -> tex left at v + d)
+        [toUV(u + d + w, v + d), toUV(u + d + w + d, v + d), toUV(u + d + w, v + d + h), toUV(u + d + w + d, v + d + h)],
+        // -X (right side of character from front view -> tex right at u, v + d)
+        [toUV(u, v + d), toUV(u + d, v + d), toUV(u, v + d + h), toUV(u + d, v + d + h)],
+        // +Y (top)
+        [toUV(u + d, v), toUV(u + d + w, v), toUV(u + d, v + d), toUV(u + d + w, v + d)],
+        // -
